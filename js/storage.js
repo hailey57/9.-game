@@ -1,6 +1,7 @@
 // 3단계: 로컬 스토리지 기반 기록/순위/통계 관리
 
 const HISTORY_KEY = "gameHistory";
+const TEACHER_ROSTER_KEY = "teacherRoster";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 class LocalDataManager {
@@ -25,9 +26,7 @@ class LocalDataManager {
   }
 
   getBestScore() {
-    const history = this.getGameHistory();
-    if (history.length === 0) return 0;
-    return Math.max(...history.map((h) => h.totalScore));
+    return this.getBestScoreFor(this.getGameHistory());
   }
 
   getPlayCount() {
@@ -59,8 +58,7 @@ class LocalDataManager {
     );
   }
 
-  getCategoryAccuracy() {
-    const history = this.getGameHistory();
+  getCategoryAccuracyFor(history) {
     const totals = {};
     history.forEach((h) => {
       const stats = h.categoryStats || {};
@@ -78,24 +76,117 @@ class LocalDataManager {
     }));
   }
 
-  getOverallAccuracy() {
-    const categories = this.getCategoryAccuracy();
+  getCategoryAccuracy() {
+    return this.getCategoryAccuracyFor(this.getGameHistory());
+  }
+
+  getOverallAccuracyFor(history) {
+    const categories = this.getCategoryAccuracyFor(history);
     const correct = categories.reduce((sum, c) => sum + c.correct, 0);
     const total = categories.reduce((sum, c) => sum + c.total, 0);
     return total ? Math.round((correct / total) * 100) : 0;
   }
 
-  getLongestStreak() {
-    const history = this.getGameHistory();
+  getOverallAccuracy() {
+    return this.getOverallAccuracyFor(this.getGameHistory());
+  }
+
+  getBestScoreFor(history) {
+    if (history.length === 0) return 0;
+    return Math.max(...history.map((h) => h.totalScore));
+  }
+
+  getLongestStreakFor(history) {
     if (history.length === 0) return 0;
     return Math.max(...history.map((h) => h.longestStreak || 0));
   }
 
-  getScoreTrend(limit = 10) {
-    const history = this.getGameHistory();
+  getLongestStreak() {
+    return this.getLongestStreakFor(this.getGameHistory());
+  }
+
+  getScoreTrendFor(history, limit = 10) {
     return history.slice(-limit).map((h) => ({
       timestamp: h.timestamp,
       totalScore: h.totalScore
     }));
+  }
+
+  getScoreTrend(limit = 10) {
+    return this.getScoreTrendFor(this.getGameHistory(), limit);
+  }
+
+  exportStudentRecord() {
+    return {
+      studentName: localStorage.getItem("studentName") || "익명",
+      exportedAt: new Date().toISOString(),
+      history: this.getGameHistory()
+    };
+  }
+
+  getTeacherRoster() {
+    try {
+      const raw = localStorage.getItem(TEACHER_ROSTER_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  validateStudentRecord(record) {
+    if (!record || typeof record !== "object") {
+      throw new Error("가져온 데이터 형식이 올바르지 않습니다.");
+    }
+    if (typeof record.studentName !== "string" || record.studentName.trim() === "") {
+      throw new Error("studentName이 없거나 비어 있습니다.");
+    }
+    if (!Array.isArray(record.history)) {
+      throw new Error("history가 배열이 아닙니다.");
+    }
+    record.history.forEach((entry, index) => {
+      if (!entry || typeof entry !== "object") {
+        throw new Error(`history[${index}] 항목이 올바르지 않습니다.`);
+      }
+      if (typeof entry.totalScore !== "number") {
+        throw new Error(`history[${index}]에 숫자형 totalScore가 없습니다.`);
+      }
+      if (!entry.categoryStats || typeof entry.categoryStats !== "object") {
+        throw new Error(`history[${index}]에 categoryStats 객체가 없습니다.`);
+      }
+    });
+  }
+
+  importStudentRecord(record) {
+    this.validateStudentRecord(record);
+
+    const roster = this.getTeacherRoster();
+    const studentName = record.studentName.trim();
+    const existing = roster[studentName];
+
+    if (existing) {
+      const merged = existing.history.concat(record.history);
+      const seen = new Set();
+      const deduped = [];
+      merged.forEach((entry) => {
+        const key = entry.timestamp;
+        if (key !== undefined && seen.has(key)) return;
+        if (key !== undefined) seen.add(key);
+        deduped.push(entry);
+      });
+      roster[studentName] = {
+        studentName,
+        exportedAt: record.exportedAt,
+        history: deduped
+      };
+    } else {
+      roster[studentName] = {
+        studentName,
+        exportedAt: record.exportedAt,
+        history: record.history
+      };
+    }
+
+    localStorage.setItem(TEACHER_ROSTER_KEY, JSON.stringify(roster));
   }
 }

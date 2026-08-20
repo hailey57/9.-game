@@ -9,9 +9,19 @@ const GAME_MODES = {
 };
 
 const MAX_HINTS = 3;
+const TEACHER_PASSWORD = "teacher1234";
 
 const scoreManager = new ScoreManager();
 const dataManager = new LocalDataManager();
+
+const teacherState = {
+  sortColumn: "score",
+  sortDir: "desc",
+  search: "",
+  category: "all",
+  selectedStudent: null,
+  unlocked: false
+};
 
 const state = {
   mode: "full",
@@ -33,7 +43,8 @@ const state = {
   secondsElapsed: 0,
   timerId: null,
   responseTimes: [],
-  categoryStats: {}
+  categoryStats: {},
+  studentName: "익명"
 };
 
 let soundEnabled = localStorage.getItem("soundEnabled") !== "false";
@@ -48,7 +59,9 @@ const el = {
   resultScreen: document.getElementById("result-screen"),
   leaderboardScreen: document.getElementById("leaderboard-screen"),
   dashboardScreen: document.getElementById("dashboard-screen"),
+  teacherScreen: document.getElementById("teacher-screen"),
   bestScoreDisplay: document.getElementById("best-score-display"),
+  studentNameInput: document.getElementById("student-name-input"),
   modeRadios: document.querySelectorAll('input[name="mode"]'),
   categoryField: document.getElementById("category-field"),
   categorySelect: document.getElementById("category-select"),
@@ -84,7 +97,24 @@ const el = {
   dashboardSummary: document.getElementById("dashboard-summary"),
   dashboardCategoryStats: document.getElementById("dashboard-category-stats"),
   dashboardTrend: document.getElementById("dashboard-trend"),
+  exportJsonBtn: document.getElementById("export-json-btn"),
+  exportClipboardBtn: document.getElementById("export-clipboard-btn"),
   dashboardBackBtn: document.getElementById("dashboard-back-btn"),
+  teacherNavBtn: document.getElementById("teacher-nav-btn"),
+  teacherImportFileInput: document.getElementById("teacher-import-file-input"),
+  teacherImportPasteInput: document.getElementById("teacher-import-paste-input"),
+  teacherImportPasteBtn: document.getElementById("teacher-import-paste-btn"),
+  teacherImportSummary: document.getElementById("teacher-import-summary"),
+  teacherSearchInput: document.getElementById("teacher-search-input"),
+  teacherCategoryFilter: document.getElementById("teacher-category-filter"),
+  teacherRosterTable: document.getElementById("teacher-roster-table"),
+  teacherRosterTbody: document.getElementById("teacher-roster-tbody"),
+  teacherRosterEmpty: document.getElementById("teacher-roster-empty"),
+  teacherStudentDetail: document.getElementById("teacher-student-detail"),
+  teacherDetailName: document.getElementById("teacher-detail-name"),
+  teacherDetailCategoryStats: document.getElementById("teacher-detail-category-stats"),
+  teacherDetailTrend: document.getElementById("teacher-detail-trend"),
+  teacherBackBtn: document.getElementById("teacher-back-btn"),
   toast: document.getElementById("toast")
 };
 
@@ -97,9 +127,14 @@ function shuffleArray(arr) {
 }
 
 function showScreen(screen) {
-  [el.startScreen, el.quizScreen, el.resultScreen, el.leaderboardScreen, el.dashboardScreen].forEach((s) =>
-    s.classList.add("hidden")
-  );
+  [
+    el.startScreen,
+    el.quizScreen,
+    el.resultScreen,
+    el.leaderboardScreen,
+    el.dashboardScreen,
+    el.teacherScreen
+  ].forEach((s) => s.classList.add("hidden"));
   screen.classList.remove("hidden");
 }
 
@@ -123,6 +158,10 @@ function filterByDifficulty(pool) {
 }
 
 function initGame() {
+  const trimmedName = el.studentNameInput.value.trim();
+  state.studentName = trimmedName || "익명";
+  localStorage.setItem("studentName", state.studentName);
+
   state.mode = getSelectedMode();
   state.difficulty = el.difficultySelect.value;
   const modeConfig = GAME_MODES[state.mode];
@@ -400,6 +439,7 @@ function endGame() {
   });
 
   dataManager.saveGameResult({
+    studentName: state.studentName,
     mode: state.mode,
     category: state.category,
     difficulty: state.difficulty,
@@ -570,15 +610,14 @@ function renderDashboardCategoryStats() {
   });
 }
 
-function renderTrendChart() {
-  const trend = dataManager.getScoreTrend(10);
-  el.dashboardTrend.innerHTML = "";
+function renderTrendChartInto(container, trend) {
+  container.innerHTML = "";
 
   if (trend.length === 0) {
     const p = document.createElement("p");
     p.className = "trend-empty";
     p.textContent = "아직 점수 기록이 없습니다.";
-    el.dashboardTrend.appendChild(p);
+    container.appendChild(p);
     return;
   }
 
@@ -610,13 +649,327 @@ function renderTrendChart() {
   polyline.style.strokeWidth = "2";
 
   svg.appendChild(polyline);
-  el.dashboardTrend.appendChild(svg);
+  container.appendChild(svg);
+}
+
+function renderTrendChart() {
+  renderTrendChartInto(el.dashboardTrend, dataManager.getScoreTrend(10));
 }
 
 function renderDashboard() {
   renderDashboardSummary();
   renderDashboardCategoryStats();
   renderTrendChart();
+}
+
+// ===== 기록 내보내기 =====
+
+function formatDateForFilename(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+function exportRecordAsJson() {
+  const record = dataManager.exportStudentRecord();
+  const json = JSON.stringify(record, null, 2);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const filename = `quiz-record-${record.studentName}-${formatDateForFilename(new Date())}.json`;
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function exportRecordToClipboard() {
+  const record = dataManager.exportStudentRecord();
+  const code = btoa(encodeURIComponent(JSON.stringify(record)));
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast("기록 코드가 복사되었습니다.");
+      return;
+    } catch (e) {
+      // 아래 폴백으로 이어진다.
+    }
+  }
+  showToast(fallbackCopy(code) ? "기록 코드가 복사되었습니다." : "복사에 실패했습니다.");
+}
+
+// ===== 선생님 모드: 가져오기 =====
+
+function decodeImportCode(code) {
+  const trimmed = code.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch (e) {
+    // 순수 JSON이 아니면 아래에서 인코딩된 코드로 시도한다.
+  }
+  try {
+    return JSON.parse(decodeURIComponent(atob(trimmed)));
+  } catch (e) {
+    return null;
+  }
+}
+
+function renderImportSummary(successNames, failures) {
+  const parts = [`${successNames.length}명 가져옴`, `${failures.length}건 실패`];
+  el.teacherImportSummary.innerHTML = "";
+
+  const summaryLine = document.createElement("p");
+  summaryLine.textContent = parts.join(" / ");
+  el.teacherImportSummary.appendChild(summaryLine);
+
+  if (failures.length > 0) {
+    const ul = document.createElement("ul");
+    failures.forEach((f) => {
+      const li = document.createElement("li");
+      li.textContent = `${f.label}: ${f.reason}`;
+      ul.appendChild(li);
+    });
+    el.teacherImportSummary.appendChild(ul);
+  }
+
+  showToast(`${successNames.length}명 가져옴 / ${failures.length}건 실패`);
+}
+
+function importParsedRecord(parsed, label, successNames, failures) {
+  if (!parsed) {
+    failures.push({ label, reason: "JSON/코드 형식을 해석할 수 없습니다." });
+    return;
+  }
+  try {
+    dataManager.importStudentRecord(parsed);
+    successNames.push(parsed.studentName);
+  } catch (e) {
+    failures.push({ label, reason: e.message || "가져오기 실패" });
+  }
+}
+
+function handleFileImport() {
+  const files = Array.from(el.teacherImportFileInput.files || []);
+  if (files.length === 0) return;
+
+  const successNames = [];
+  const failures = [];
+  let remaining = files.length;
+
+  files.forEach((file) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(reader.result);
+      } catch (e) {
+        parsed = null;
+      }
+      importParsedRecord(parsed, file.name, successNames, failures);
+      remaining -= 1;
+      if (remaining === 0) {
+        renderImportSummary(successNames, failures);
+        renderTeacherRoster();
+        el.teacherImportFileInput.value = "";
+      }
+    };
+    reader.onerror = () => {
+      failures.push({ label: file.name, reason: "파일을 읽을 수 없습니다." });
+      remaining -= 1;
+      if (remaining === 0) {
+        renderImportSummary(successNames, failures);
+        renderTeacherRoster();
+        el.teacherImportFileInput.value = "";
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function handlePasteImport() {
+  const lines = el.teacherImportPasteInput.value.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return;
+
+  const successNames = [];
+  const failures = [];
+
+  lines.forEach((line, index) => {
+    const parsed = decodeImportCode(line);
+    importParsedRecord(parsed, `코드 ${index + 1}`, successNames, failures);
+  });
+
+  renderImportSummary(successNames, failures);
+  renderTeacherRoster();
+  el.teacherImportPasteInput.value = "";
+}
+
+function computeStudentRow(studentName, record) {
+  const history = record.history || [];
+  const overallAccuracy = dataManager.getOverallAccuracyFor(history);
+  const bestScore = dataManager.getBestScoreFor(history);
+  const longestStreak = dataManager.getLongestStreakFor(history);
+  const avgScore = history.length
+    ? Math.round(history.reduce((sum, h) => sum + (h.totalScore || 0), 0) / history.length)
+    : 0;
+  const lastPlayedTime = history.length
+    ? Math.max(...history.map((h) => new Date(h.timestamp).getTime()))
+    : 0;
+  const categoryAccuracy = dataManager.getCategoryAccuracyFor(history);
+
+  return {
+    studentName: studentName || "익명",
+    playCount: history.length,
+    score: bestScore,
+    avgScore,
+    accuracy: overallAccuracy,
+    streak: longestStreak,
+    lastPlayedTime,
+    categoryAccuracy,
+    history
+  };
+}
+
+function getTeacherRosterRows() {
+  const roster = dataManager.getTeacherRoster();
+  return Object.entries(roster).map(([studentName, record]) =>
+    computeStudentRow(record.studentName || studentName || "익명", record)
+  );
+}
+
+function filterTeacherRows(rows) {
+  let filtered = rows;
+  if (teacherState.search.trim()) {
+    const q = teacherState.search.trim().toLowerCase();
+    filtered = filtered.filter((r) => r.studentName.toLowerCase().includes(q));
+  }
+  return filtered;
+}
+
+function sortTeacherRows(rows) {
+  const { sortColumn, sortDir } = teacherState;
+  const dirMultiplier = sortDir === "asc" ? 1 : -1;
+
+  return rows.slice().sort((a, b) => {
+    let aVal;
+    let bVal;
+    if (sortColumn === "name") {
+      aVal = a.studentName;
+      bVal = b.studentName;
+      return aVal.localeCompare(bVal) * dirMultiplier;
+    }
+    if (sortColumn === "lastPlayed") {
+      aVal = a.lastPlayedTime;
+      bVal = b.lastPlayedTime;
+    } else {
+      aVal = a[sortColumn];
+      bVal = b[sortColumn];
+    }
+    return (aVal - bVal) * dirMultiplier;
+  });
+}
+
+function formatLastPlayed(timeMs) {
+  if (!timeMs) return "-";
+  const date = new Date(timeMs);
+  return `${date.getFullYear()}.${date.getMonth() + 1}.${date.getDate()}`;
+}
+
+function categoryAccuracyOf(row, category) {
+  if (category === "all") return null;
+  const found = row.categoryAccuracy.find((c) => c.category === category);
+  return found ? found.accuracy : null;
+}
+
+function updateSortHeaderUI() {
+  el.teacherRosterTable.querySelectorAll("th[data-sort]").forEach((th) => {
+    th.classList.toggle("sorted", th.dataset.sort === teacherState.sortColumn);
+  });
+}
+
+function renderTeacherRoster() {
+  const allRows = getTeacherRosterRows();
+
+  if (allRows.length === 0) {
+    el.teacherRosterTbody.innerHTML = "";
+    el.teacherRosterEmpty.classList.remove("hidden");
+    el.teacherStudentDetail.classList.add("hidden");
+    return;
+  }
+  el.teacherRosterEmpty.classList.add("hidden");
+
+  const rows = sortTeacherRows(filterTeacherRows(allRows));
+  updateSortHeaderUI();
+
+  el.teacherRosterTbody.innerHTML = "";
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.dataset.studentName = row.studentName;
+
+    const categoryAccuracy = categoryAccuracyOf(row, teacherState.category);
+    const accuracyText =
+      teacherState.category !== "all" && categoryAccuracy !== null
+        ? `${categoryAccuracy}% (${row.accuracy}%)`
+        : `${row.accuracy}%`;
+
+    const cells = [
+      row.studentName,
+      `${row.playCount}회`,
+      `${row.score}점`,
+      `${row.avgScore}점`,
+      accuracyText,
+      `${row.streak}회`,
+      formatLastPlayed(row.lastPlayedTime)
+    ];
+
+    cells.forEach((text) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.appendChild(td);
+    });
+
+    tr.addEventListener("click", () => {
+      teacherState.selectedStudent = row.studentName;
+      renderTeacherDetail(row);
+    });
+
+    el.teacherRosterTbody.appendChild(tr);
+  });
+
+  if (teacherState.selectedStudent) {
+    const selectedRow = rows.find((r) => r.studentName === teacherState.selectedStudent);
+    if (selectedRow) {
+      renderTeacherDetail(selectedRow);
+    } else {
+      el.teacherStudentDetail.classList.add("hidden");
+    }
+  }
+}
+
+function renderTeacherDetail(row) {
+  el.teacherStudentDetail.classList.remove("hidden");
+  el.teacherDetailName.textContent = row.studentName;
+
+  el.teacherDetailCategoryStats.innerHTML = "";
+  if (row.categoryAccuracy.length === 0) {
+    const li = document.createElement("li");
+    li.className = "leaderboard-empty";
+    li.textContent = "카테고리 기록이 없습니다.";
+    el.teacherDetailCategoryStats.appendChild(li);
+  } else {
+    row.categoryAccuracy.forEach((c) => {
+      const li = document.createElement("li");
+      li.textContent = `${c.category}: ${c.correct} / ${c.total} (${c.accuracy}%)`;
+      el.teacherDetailCategoryStats.appendChild(li);
+    });
+  }
+
+  renderTrendChartInto(el.teacherDetailTrend, dataManager.getScoreTrendFor(row.history, 10));
 }
 
 // ===== 결과 공유 =====
@@ -707,7 +1060,50 @@ el.dashboardNavBtn.addEventListener("click", () => {
   showScreen(el.dashboardScreen);
   renderDashboard();
 });
+el.exportJsonBtn.addEventListener("click", exportRecordAsJson);
+el.exportClipboardBtn.addEventListener("click", exportRecordToClipboard);
 el.dashboardBackBtn.addEventListener("click", () => {
+  refreshBestScore();
+  showScreen(el.startScreen);
+});
+
+el.teacherNavBtn.addEventListener("click", () => {
+  if (!teacherState.unlocked) {
+    const input = prompt(
+      "선생님 모드 접근 코드를 입력하세요.\n(이 코드는 실제 인증이 아니라 학생의 실수 진입만 막기 위한 것입니다.)"
+    );
+    if (input !== TEACHER_PASSWORD) {
+      if (input !== null) alert("접근 코드가 올바르지 않습니다.");
+      return;
+    }
+    teacherState.unlocked = true;
+  }
+  showScreen(el.teacherScreen);
+  renderTeacherRoster();
+});
+el.teacherImportFileInput.addEventListener("change", handleFileImport);
+el.teacherImportPasteBtn.addEventListener("click", handlePasteImport);
+el.teacherSearchInput.addEventListener("input", () => {
+  teacherState.search = el.teacherSearchInput.value;
+  renderTeacherRoster();
+});
+el.teacherCategoryFilter.addEventListener("change", () => {
+  teacherState.category = el.teacherCategoryFilter.value;
+  renderTeacherRoster();
+});
+el.teacherRosterTable.querySelectorAll("th[data-sort]").forEach((th) => {
+  th.addEventListener("click", () => {
+    const column = th.dataset.sort;
+    if (teacherState.sortColumn === column) {
+      teacherState.sortDir = teacherState.sortDir === "asc" ? "desc" : "asc";
+    } else {
+      teacherState.sortColumn = column;
+      teacherState.sortDir = "desc";
+    }
+    renderTeacherRoster();
+  });
+});
+el.teacherBackBtn.addEventListener("click", () => {
   refreshBestScore();
   showScreen(el.startScreen);
 });
@@ -716,3 +1112,6 @@ updateCategoryFieldVisibility();
 applyTheme(localStorage.getItem("theme") === "light" ? "light" : "dark");
 applySoundUI(soundEnabled);
 refreshBestScore();
+if (localStorage.getItem("studentName")) {
+  el.studentNameInput.value = localStorage.getItem("studentName");
+}

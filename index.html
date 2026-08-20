@@ -19,6 +19,9 @@
     <p class="subtitle">게임 모드를 선택하고 퀴즈를 시작하세요.</p>
     <p id="best-score-display" class="best-score"></p>
 
+    <label for="student-name-input">이름</label>
+    <input type="text" id="student-name-input" placeholder="이름을 입력하세요" autocomplete="off" />
+
     <label>게임 모드</label>
     <div class="mode-options">
       <label class="mode-option">
@@ -60,6 +63,7 @@
     <div class="start-nav">
       <button id="leaderboard-nav-btn" class="secondary-btn" type="button">리더보드</button>
       <button id="dashboard-nav-btn" class="secondary-btn" type="button">통계</button>
+      <button id="teacher-nav-btn" class="secondary-btn" type="button">선생님 모드</button>
     </div>
   </section>
 
@@ -124,7 +128,74 @@
     <ul id="dashboard-category-stats" class="category-stats"></ul>
     <h2 class="section-title">최근 점수 추이</h2>
     <div id="dashboard-trend" class="trend-chart"></div>
+    <div class="dashboard-export-actions">
+      <button id="export-json-btn" class="secondary-btn" type="button">기록 내보내기</button>
+      <button id="export-clipboard-btn" class="secondary-btn" type="button">기록 코드 복사</button>
+    </div>
     <button id="dashboard-back-btn" class="primary-btn" type="button">뒤로</button>
+  </section>
+
+  <section id="teacher-screen" class="screen hidden">
+    <h1>선생님 모드</h1>
+
+    <div id="teacher-import-section">
+      <h2 class="section-title">학생 기록 가져오기</h2>
+
+      <div class="teacher-import-file">
+        <label for="teacher-import-file-input">JSON 파일로 가져오기</label>
+        <input type="file" id="teacher-import-file-input" accept=".json" multiple />
+      </div>
+
+      <div class="teacher-import-paste">
+        <label for="teacher-import-paste-input">코드로 가져오기 (여러 명은 줄바꿈으로 구분)</label>
+        <textarea id="teacher-import-paste-input" rows="4" placeholder="학생이 복사한 기록 코드를 붙여넣으세요"></textarea>
+        <button id="teacher-import-paste-btn" class="secondary-btn" type="button">코드로 가져오기</button>
+      </div>
+
+      <div id="teacher-import-summary" class="teacher-import-summary" aria-live="polite"></div>
+    </div>
+
+    <div id="teacher-roster-section">
+      <h2 class="section-title">학생 비교</h2>
+
+      <div class="teacher-roster-controls">
+        <input type="text" id="teacher-search-input" placeholder="이름 검색" autocomplete="off" />
+        <select id="teacher-category-filter">
+          <option value="all">전체 카테고리</option>
+          <option value="한국사">한국사</option>
+          <option value="과학">과학</option>
+          <option value="세계지리">세계지리</option>
+          <option value="문학">문학</option>
+        </select>
+      </div>
+
+      <div class="teacher-table-wrap">
+        <table id="teacher-roster-table" class="teacher-roster-table">
+          <thead>
+            <tr>
+              <th data-sort="name">이름</th>
+              <th data-sort="playCount">플레이 횟수</th>
+              <th data-sort="score">최고 점수</th>
+              <th data-sort="avgScore">평균 점수</th>
+              <th data-sort="accuracy">전체 정답률</th>
+              <th data-sort="streak">최고 연속 정답</th>
+              <th data-sort="lastPlayed">최근 플레이</th>
+            </tr>
+          </thead>
+          <tbody id="teacher-roster-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="teacher-roster-empty" class="leaderboard-empty hidden">가져온 학생 기록이 없습니다.</div>
+
+      <div id="teacher-student-detail" class="teacher-student-detail hidden">
+        <h3 id="teacher-detail-name"></h3>
+        <ul id="teacher-detail-category-stats" class="category-stats"></ul>
+        <div id="teacher-detail-trend" class="trend-chart"></div>
+      </div>
+    </div>
+
+    <button id="teacher-back-btn" class="primary-btn" type="button">뒤로</button>
   </section>
 
   <p id="toast" class="toast hidden" aria-live="polite"></p>
